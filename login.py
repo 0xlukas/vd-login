@@ -12,8 +12,19 @@ load_dotenv()
 
 SSO_URL = os.environ.get("SSO_URL")
 USERNAME = os.environ.get("SSO_USERNAME")
-PIN = os.environ.get("SSO_PIN")
+KEYCHAIN_ITEM = "vd-login"
 FAVORITE_DEVICE = os.environ.get("VD_FAVORITE_DEVICE", "").strip()
+
+
+def read_pin():
+    """The PIN from the macOS Keychain. SSO_PIN in the environment wins, for a one-off."""
+    if os.environ.get("SSO_PIN"):
+        return os.environ["SSO_PIN"]
+    result = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_ITEM, "-a", "pin", "-w"],
+        capture_output=True, text=True,
+    )
+    return result.stdout.rstrip("\n") if result.returncode == 0 else None
 
 
 def pick_device(devices):
@@ -110,8 +121,12 @@ def handle_device_selection(page, navigated):
 
 
 def main():
-    if not SSO_URL or not USERNAME or not PIN:
-        print("Error: SSO_USERNAME and SSO_PIN must be set in .env or environment")
+    if not SSO_URL or not USERNAME:
+        print("Error: SSO_URL and SSO_USERNAME must be set in .env or environment")
+        sys.exit(1)
+    pin = read_pin()
+    if not pin:
+        print(f"Error: no PIN in the Keychain. Save it with: security add-generic-password -U -s {KEYCHAIN_ITEM} -a pin -w")
         sys.exit(1)
 
     with sync_playwright() as p:
@@ -130,7 +145,7 @@ def main():
         page.wait_for_selector('input[name="pin"], input[type="password"]', timeout=30000)
 
         print("Filling PIN...")
-        page.fill('input[name="pin"], input[type="password"]', PIN)
+        page.fill('input[name="pin"], input[type="password"]', pin)
 
         print("Submitting...")
         navigated = submit_and_settle(page)
